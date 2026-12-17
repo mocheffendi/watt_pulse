@@ -4,7 +4,6 @@ use battery::units::electric_potential::volt;
 use battery::units::energy::{joule, watt_hour};
 use battery::units::power::watt;
 use battery::units::ratio::{percent, ratio};
-use battery::units::thermodynamic_temperature::{degree_celsius, kelvin};
 use battery::units::time::second;
 use battery::units::Unit;
 use battery::State;
@@ -14,7 +13,10 @@ use eframe::egui::{
 };
 use egui::epaint::{PathShape, PathStroke, Shadow};
 
-use crate::model::{format_duration, BatteryView, History, InputSource, Units};
+use crate::model::{
+    format_duration, BatteryView, DetailView, EnergyUnit, History, InputSource, MetricKind, TimeRange,
+    Units,
+};
 
 pub const BG: Color32 = Color32::from_rgb(9, 13, 26);
 const BG_TOP: Color32 = Color32::from_rgb(13, 18, 36);
@@ -190,7 +192,7 @@ fn brand(ui: &mut Ui) {
 
 fn tab_button(ui: &mut Ui, view: &BatteryView, selected: bool) -> bool {
     let pct = view.battery.state_of_charge().get::<percent>();
-    let text = format!("{}  ·  {:.0}%", view.title(), pct);
+    let text = format!("{}  Â·  {:.0}%", view.title(), pct);
 
     let (fill, stroke, color) = if selected {
         (
@@ -434,20 +436,14 @@ pub fn sidebar(ui: &mut Ui, view: &BatteryView, units: Units, input_source: Opti
     card().show(ui, |ui| {
         section_header(ui, "ENVIRONMENT");
         ui.add_space(6.0);
-        let temperature = match battery.temperature() {
-            Some(temp) => match units {
-                Units::Human => format!(
-                    "{:.2} {}",
-                    temp.get::<degree_celsius>(),
-                    degree_celsius::abbreviation()
-                ),
-                Units::Si => format!(
-                    "{:.2} {}",
-                    temp.get::<kelvin>(),
-                    kelvin::abbreviation()
-                ),
-            },
-            None => "N/A".to_string(),
+        let temperature = if view.temperature.enabled {
+            match (view.temperature.latest(), units) {
+                (Some(celsius), Units::Human) => format!("{:.2} Â°C", celsius),
+                (Some(celsius), Units::Si) => format!("{:.2} K", celsius + 273.15),
+                _ => "N/A".to_string(),
+            }
+        } else {
+            "N/A".to_string()
         };
         info_row(ui, "Temperature", &temperature);
     });
@@ -455,7 +451,7 @@ pub fn sidebar(ui: &mut Ui, view: &BatteryView, units: Units, input_source: Opti
     ui.add_space(12.0);
     ui.vertical_centered(|ui| {
         ui.label(
-            RichText::new("← → switch battery   ·   Space pause   ·   Q quit")
+            RichText::new("â† â†’ switch battery   Â·   Space pause   Â·   Q quit")
                 .size(10.5)
                 .color(TEXT_FAINT),
         );
@@ -558,140 +554,690 @@ fn gauge(ui: &mut Ui, fraction: f32, size: f32, color: Color32, center_text: &st
     response
 }
 
-pub fn charts(ui: &mut Ui, view: &BatteryView, units: Units) {
-    let gap = 12.0;
-    let available = ui.available_height();
-    let height = ((available - gap * 3.0) / 4.0).max(90.0);
-
+pub fn charts(
+    ui: &mut Ui,
+    view: &BatteryView,
+    units: Units,
+    sample_delay: Duration,
+    selected_detail: &mut Option<DetailView>,
+    selected_range: &mut TimeRange,
+    energy_unit: &mut EnergyUnit,
+) {
     let battery = &view.battery;
+    let gap = 10.0;
+    let available = ui.available_size();
+    let columns = if available.x >= 980.0 { 4 } else { 3 };
+    let card_width = ((available.x - gap * (columns as f32 - 1.0)) / columns as f32).max(180.0);
 
-    let voltage_current = view.voltage.latest().map(|value| format!("{:.2} V", value));
-    chart_card(
-        ui,
-        height,
-        "Battery voltage",
-        "V",
-        voltage_current,
-        &view.voltage,
-        ACCENT,
-        false,
-        0.0,
-    );
-    ui.add_space(gap);
-
-    let current_value = view.current.latest().map(|value| format!("{:.2} A", value));
-    chart_card(
-        ui,
-        height,
-        "Battery current",
-        "A",
-        current_value,
-        &view.current,
-        VIOLET,
-        true,
-        0.0,
-    );
-    ui.add_space(gap);
-
-    let power_title = match battery.state() {
-        State::Charging => "Charging power",
-        State::Discharging => "Discharging power",
-        _ => "Consumption",
+    let voltage = view.voltage.latest();
+    let current = view.current.latest();
+    let power = view.power.latest();
+    let temperature = view.temperature.latest();
+    let health = f32::from(battery.state_of_health().get::<percent>());
+    let plugged = battery.state() == State::Charging || battery.state() == State::Full;
+    let max_capacity_wh = f32::from(battery.energy_full().get::<watt_hour>());
+    let design_capacity_wh = f32::from(battery.energy_full_design().get::<watt_hour>());
+    let charge_status = match battery.state() {
+        State::Charging => "Charging",
+        State::Discharging => "Discharging",
+        State::Empty => "Empty",
+        State::Full => "Full",
+        State::Unknown => "Unknown",
+        _ => "Unknown",
     };
-    let power_current = view.power.latest().map(|value| format!("{:.2} W", value));
-    chart_card(
-        ui,
-        height,
-        power_title,
-        "W",
-        power_current,
-        &view.power,
-        GREEN,
-        true,
-        0.0,
-    );
-    ui.add_space(gap);
-
-    let (temp_unit, temp_current, temp_offset) = match units {
-        Units::Human => (
-            "°C",
-            view.temperature.latest().map(|value| format!("{:.2} °C", value)),
-            0.0,
+    let charge_time = match battery.state() {
+        State::Charging => format_duration(
+            battery
+                .time_to_full()
+                .map(|t| Duration::from_secs(f32::from(t.get::<battery::units::time::second>()) as u64)),
         ),
-        Units::Si => (
-            "K",
-            view.temperature
-                .latest()
-                .map(|value| format!("{:.2} K", value + 273.15)),
-            273.15,
+        State::Discharging => format_duration(
+            battery
+                .time_to_empty()
+                .map(|t| Duration::from_secs(f32::from(t.get::<battery::units::time::second>()) as u64)),
         ),
+        _ => "N/A".to_string(),
     };
-    let temp_current = if view.temperature.enabled {
-        temp_current
+
+    let temp_value = if view.temperature.enabled {
+        temperature.map(|c| match units {
+            Units::Human => format!("{:.1} °C", c),
+            Units::Si => format!("{:.1} K", c + 273.15),
+        })
     } else {
         None
     };
-    chart_card(
-        ui,
-        height,
-        "Temperature",
-        temp_unit,
-        temp_current,
-        &view.temperature,
-        AMBER,
-        false,
-        temp_offset,
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false; 2])
+        .show(ui, |ui| {
+            if let Some(detail) = *selected_detail {
+                match detail {
+                    DetailView::Metric(metric) => {
+                        metric_detail_view(
+                            ui,
+                            view,
+                            units,
+                            sample_delay,
+                            metric,
+                            selected_detail,
+                            selected_range,
+                        );
+                    }
+                    DetailView::BatteryHealth => {
+                        battery_health_detail_view(ui, view, selected_detail, energy_unit);
+                    }
+                }
+                return;
+            }
+
+            ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+
+                if metric_chart_card(
+                    ui,
+                    card_width,
+                    "Voltage",
+                    "V",
+                    voltage.map(|v| format!("{:.2} V", v)),
+                    &view.voltage,
+                    ACCENT,
+                    false,
+                    0.0,
+                    "Electric potential",
+                ) {
+                    *selected_detail = Some(DetailView::Metric(MetricKind::Voltage));
+                }
+                if metric_chart_card(
+                    ui,
+                    card_width,
+                    "Current",
+                    "A",
+                    current.map(|v| format!("{:.2} A", v)),
+                    &view.current,
+                    VIOLET,
+                    true,
+                    0.0,
+                    "Charge / discharge flow",
+                ) {
+                    *selected_detail = Some(DetailView::Metric(MetricKind::Current));
+                }
+                if metric_chart_card(
+                    ui,
+                    card_width,
+                    "Wattage",
+                    "W",
+                    power.map(|v| format!("{:.2} W", v)),
+                    &view.power,
+                    GREEN,
+                    true,
+                    0.0,
+                    "Power draw / input",
+                ) {
+                    *selected_detail = Some(DetailView::Metric(MetricKind::Wattage));
+                }
+                if metric_chart_card(
+                    ui,
+                    card_width,
+                    "Temperature",
+                    "T",
+                    temp_value,
+                    &view.temperature,
+                    AMBER,
+                    false,
+                    match units {
+                        Units::Human => 0.0,
+                        Units::Si => 273.15,
+                    },
+                    "Battery / thermal zone",
+                ) {
+                    *selected_detail = Some(DetailView::Metric(MetricKind::Temperature));
+                }
+
+                if info_metric_card_clickable(
+                    ui,
+                    card_width,
+                    "Health",
+                    "H",
+                    format!("{:.1}%", health),
+                    "State of health",
+                    GREEN,
+                ) {
+                    *selected_detail = Some(DetailView::BatteryHealth);
+                }
+                info_metric_card(
+                    ui,
+                    card_width,
+                    "Plugged",
+                    "P",
+                    if plugged { "Yes".to_string() } else { "No".to_string() },
+                    "AC / charger connected",
+                    if plugged { ACCENT } else { TEXT_DIM },
+                );
+                info_metric_card(
+                    ui,
+                    card_width,
+                    "Max Capacity",
+                    "M",
+                    format!("{:.1} Wh", max_capacity_wh),
+                    &format!("Design {:.1} Wh", design_capacity_wh),
+                    VIOLET,
+                );
+                info_metric_card(
+                    ui,
+                    card_width,
+                    "Charge Status",
+                    "S",
+                    charge_status.to_string(),
+                    "Discharging - Charging",
+                    match battery.state() {
+                        State::Charging => GREEN,
+                        State::Discharging => AMBER,
+                        State::Full => ACCENT,
+                        _ => TEXT_DIM,
+                    },
+                );
+                info_metric_card(
+                    ui,
+                    card_width,
+                    "Charge Time",
+                    "C",
+                    charge_time,
+                    match battery.state() {
+                        State::Charging => "Time to full",
+                        State::Discharging => "Time to empty",
+                        _ => "No active charge timer",
+                    },
+                    ACCENT,
+                );
+            });
+        });
+}
+
+fn metric_detail_view(
+    ui: &mut Ui,
+    view: &BatteryView,
+    units: Units,
+    sample_delay: Duration,
+    metric: MetricKind,
+    selected_detail: &mut Option<DetailView>,
+    selected_range: &mut TimeRange,
+) {
+    let (title, icon, color, include_zero, unit, history) = match metric {
+        MetricKind::Voltage => ("Voltage", "V", ACCENT, false, "V", &view.voltage),
+        MetricKind::Current => ("Current", "A", VIOLET, true, "A", &view.current),
+        MetricKind::Wattage => ("Wattage", "W", GREEN, true, "W", &view.power),
+        MetricKind::Temperature => ("Temperature", "T", AMBER, false, if units == Units::Human { "°C" } else { "K" }, &view.temperature),
+    };
+
+    let offset = if metric == MetricKind::Temperature && units == Units::Si { 273.15 } else { 0.0 };
+    let values = history.recent_values(*selected_range, sample_delay);
+    let display_values: Vec<f64> = values.iter().map(|v| v + offset).collect();
+    let current = display_values.last().copied();
+    let min = display_values.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = display_values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let avg = if display_values.is_empty() { 0.0 } else { display_values.iter().sum::<f64>() / display_values.len() as f64 };
+
+    ui.horizontal(|ui| {
+        if ui
+            .add(
+                egui::Button::new(RichText::new("<- Back").size(13.0).color(TEXT))
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(CornerRadius::same(9)),
+            )
+            .clicked()
+        {
+            *selected_detail = None;
+        }
+        ui.add_space(8.0);
+        icon_badge(ui, icon, color);
+        ui.add_space(6.0);
+        ui.label(RichText::new(title).size(22.0).color(TEXT).strong());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(format!("last {}", selected_range.label())).size(12.0).color(TEXT_DIM));
+        });
+    });
+
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        for range in TimeRange::ALL {
+            let active = *selected_range == range;
+            let btn = egui::Button::new(RichText::new(range.label()).size(12.5).color(if active { BG } else { TEXT_DIM }))
+                .fill(if active { ACCENT } else { CARD })
+                .stroke(Stroke::new(1.0, if active { ACCENT } else { BORDER }))
+                .corner_radius(CornerRadius::same(9))
+                .min_size(Vec2::new(54.0, 30.0));
+            if ui.add(btn).clicked() {
+                *selected_range = range;
+            }
+        }
+    });
+
+    ui.add_space(12.0);
+    card().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(title).size(15.0).color(TEXT).strong());
+            ui.label(RichText::new(unit).size(12.0).color(TEXT_FAINT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let text = current.map(|v| format!("{:.2} {}", v, unit)).unwrap_or_else(|| "N/A".to_string());
+                ui.label(RichText::new(text).size(20.0).color(color).strong());
+            });
+        });
+        ui.add_space(8.0);
+        let plot_height = (ui.available_height() - 170.0).clamp(220.0, 520.0);
+        let (response, painter) = ui.allocate_painter(Vec2::new(ui.available_width(), plot_height), Sense::hover());
+        draw_chart_values(&painter, response.rect, &display_values, history.enabled, color, include_zero);
+    });
+
+    ui.add_space(12.0);
+    let stat_width = ((ui.available_width() - 20.0) / 3.0).max(120.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        stat_summary_card(ui, stat_width, "Average", avg, unit, color, history.enabled);
+        stat_summary_card(ui, stat_width, "Minimum", min, unit, AMBER, history.enabled);
+        stat_summary_card(ui, stat_width, "Maximum", max, unit, GREEN, history.enabled);
+    });
+}
+
+fn battery_health_detail_view(
+    ui: &mut Ui,
+    view: &BatteryView,
+    selected_detail: &mut Option<DetailView>,
+    energy_unit: &mut EnergyUnit,
+) {
+    let battery = &view.battery;
+    let health_pct = f32::from(battery.state_of_health().get::<percent>());
+    let design_wh = f32::from(battery.energy_full_design().get::<watt_hour>());
+    let full_wh = f32::from(battery.energy_full().get::<watt_hour>());
+    let now_wh = f32::from(battery.energy().get::<watt_hour>());
+    let voltage_v = f32::from(battery.voltage().get::<volt>());
+
+    let color = soc_color((health_pct / 100.0).clamp(0.0, 1.0));
+
+    ui.horizontal(|ui| {
+        if ui
+            .add(
+                egui::Button::new(RichText::new("<- Back").size(13.0).color(TEXT))
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(CornerRadius::same(9)),
+            )
+            .clicked()
+        {
+            *selected_detail = None;
+        }
+        ui.add_space(8.0);
+        icon_badge(ui, "H", color);
+        ui.add_space(6.0);
+        ui.label(RichText::new("Battery Health").size(22.0).color(TEXT).strong());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            energy_unit_toggle(ui, energy_unit);
+        });
+    });
+
+    ui.add_space(12.0);
+
+    card().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Maximum Capacity").size(13.0).color(TEXT_DIM));
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!("{:.1}%", health_pct))
+                        .size(34.0)
+                        .color(color)
+                        .strong(),
+                );
+            });
+            ui.add_space(20.0);
+            ui.vertical(|ui| {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("Relative to original design capacity")
+                        .size(12.0)
+                        .color(TEXT_FAINT),
+                );
+                let health_note = if health_pct >= 90.0 {
+                    "Battery health is good."
+                } else if health_pct >= 80.0 {
+                    "Battery health is moderate."
+                } else {
+                    "Battery health is low."
+                };
+                ui.label(RichText::new(health_note).size(12.0).color(TEXT_DIM));
+            });
+        });
+
+        ui.add_space(18.0);
+
+        // Bar relative to design max
+        let bar_height = 28.0;
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), bar_height), Sense::hover());
+        let painter = ui.painter();
+        painter.rect_filled(rect, CornerRadius::same(8), TRACK);
+        painter.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+
+        let design = design_wh.max(0.001);
+        let full_frac = (full_wh / design).clamp(0.0, 1.0);
+        let now_frac = (now_wh / design).clamp(0.0, 1.0);
+
+        // Holds when full (capacity) bar
+        if full_frac > 0.0 {
+            let mut full_rect = rect;
+            full_rect.set_width(rect.width() * full_frac);
+            painter.rect_filled(full_rect, CornerRadius::same(8), color.gamma_multiply(0.35));
+        }
+        // Stored right now overlay
+        if now_frac > 0.0 {
+            let mut now_rect = rect;
+            now_rect.set_width(rect.width() * now_frac);
+            painter.rect_filled(now_rect, CornerRadius::same(8), color.gamma_multiply(0.85));
+        }
+
+        // Design max marker line at 100%
+        let marker_x = rect.right() - 1.0;
+        painter.vline(marker_x, rect.y_range(), Stroke::new(2.0, TEXT_DIM.gamma_multiply(0.7)));
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            legend_dot(ui, color.gamma_multiply(0.85), "Stored right now");
+            ui.add_space(12.0);
+            legend_dot(ui, color.gamma_multiply(0.35), "Holds when full");
+            ui.add_space(12.0);
+            legend_dot(ui, TEXT_DIM.gamma_multiply(0.7), "Design max");
+        });
+    });
+
+    ui.add_space(12.0);
+
+    let stat_width = ((ui.available_width() - 20.0) / 3.0).max(140.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        energy_stat_card(
+            ui,
+            stat_width,
+            "Stored right now",
+            now_wh,
+            voltage_v,
+            *energy_unit,
+            color,
+            "Current battery energy",
+        );
+        energy_stat_card(
+            ui,
+            stat_width,
+            "Holds when full",
+            full_wh,
+            voltage_v,
+            *energy_unit,
+            ACCENT,
+            "Last full charge capacity",
+        );
+        energy_stat_card(
+            ui,
+            stat_width,
+            "Design max",
+            design_wh,
+            voltage_v,
+            *energy_unit,
+            VIOLET,
+            "Original design capacity",
+        );
+    });
+
+    ui.add_space(8.0);
+    card().show(ui, |ui| {
+        section_header(ui, "DETAILS");
+        ui.add_space(6.0);
+        info_row(ui, "Health", &format!("{:.1}%", health_pct));
+        info_row(
+            ui,
+            "Stored right now",
+            &format_energy(now_wh, voltage_v, *energy_unit),
+        );
+        info_row(
+            ui,
+            "Holds when full",
+            &format_energy(full_wh, voltage_v, *energy_unit),
+        );
+        info_row(
+            ui,
+            "Design max",
+            &format_energy(design_wh, voltage_v, *energy_unit),
+        );
+        info_row(ui, "Voltage", &format!("{:.2} V", voltage_v));
+    });
+}
+
+fn energy_unit_toggle(ui: &mut Ui, energy_unit: &mut EnergyUnit) {
+    Frame::new()
+        .fill(BG)
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(3))
+        .stroke(Stroke::new(1.0, BORDER))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for option in [EnergyUnit::MWh, EnergyUnit::MAh] {
+                    let selected = *energy_unit == option;
+                    let button = egui::Button::new(
+                        RichText::new(option.label())
+                            .size(12.0)
+                            .color(if selected { BG } else { TEXT_DIM }),
+                    )
+                    .fill(if selected { ACCENT } else { Color32::TRANSPARENT })
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(7))
+                    .min_size(Vec2::new(52.0, 24.0));
+                    if ui.add(button).on_hover_text("Switch energy unit").clicked() {
+                        *energy_unit = option;
+                    }
+                }
+            });
+        });
+}
+
+fn energy_stat_card(
+    ui: &mut Ui,
+    width: f32,
+    label: &str,
+    wh: f32,
+    voltage_v: f32,
+    unit: EnergyUnit,
+    color: Color32,
+    subtitle: &str,
+) {
+    let frame = card();
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, 128.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            frame.show(ui, |ui| {
+                ui.set_min_size(Vec2::new(width - 28.0, 100.0));
+                ui.label(RichText::new(label).size(13.0).color(TEXT_DIM));
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(format_energy(wh, voltage_v, unit))
+                        .size(24.0)
+                        .color(color)
+                        .strong(),
+                );
+                ui.add_space(6.0);
+                ui.label(RichText::new(subtitle).size(10.5).color(TEXT_FAINT));
+            });
+        },
     );
 }
 
+fn format_energy(wh: f32, voltage_v: f32, unit: EnergyUnit) -> String {
+    match unit {
+        EnergyUnit::MWh => format!("{:.0} mWh", wh * 1000.0),
+        EnergyUnit::MAh => {
+            if voltage_v.abs() > 0.01 {
+                format!("{:.0} mAh", (wh / voltage_v) * 1000.0)
+            } else {
+                "N/A".to_string()
+            }
+        }
+    }
+}
+
+fn legend_dot(ui: &mut Ui, color: Color32, label: &str) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
+    ui.painter().circle_filled(rect.center(), 5.0, color);
+    ui.label(RichText::new(label).size(11.5).color(TEXT_DIM));
+}
+
+fn stat_summary_card(ui: &mut Ui, width: f32, label: &str, value: f64, unit: &str, color: Color32, enabled: bool) {
+    let frame = card();
+    ui.allocate_ui_with_layout(Vec2::new(width, 110.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+        frame.show(ui, |ui| {
+            ui.set_min_size(Vec2::new(width - 28.0, 82.0));
+            ui.label(RichText::new(label).size(13.0).color(TEXT_DIM));
+            ui.add_space(10.0);
+            let text = if enabled && value.is_finite() { format!("{:.2} {}", value, unit) } else { "N/A".to_string() };
+            ui.label(RichText::new(text).size(24.0).color(color).strong());
+        });
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
-fn chart_card(
+fn metric_chart_card(
     ui: &mut Ui,
-    height: f32,
+    width: f32,
     title: &str,
-    unit: &str,
+    icon: &str,
     current: Option<String>,
     history: &History,
     color: Color32,
     include_zero: bool,
     offset: f64,
-) {
-    let width = ui.available_width();
-    ui.allocate_ui_with_layout(
-        Vec2::new(width, height),
+    subtitle: &str,
+) -> bool {
+    let frame = card();
+    let mut clicked = false;
+    let outer = ui.allocate_ui_with_layout(Vec2::new(width, 220.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+        frame.show(ui, |ui| {
+            ui.set_min_size(Vec2::new(width - 28.0, 192.0));
+            ui.set_max_size(Vec2::new(width - 28.0, 192.0));
+            ui.horizontal(|ui| {
+                icon_badge(ui, icon, color);
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(title).size(14.0).color(TEXT).strong());
+                    ui.label(RichText::new(subtitle).size(10.5).color(TEXT_FAINT));
+                });
+            });
+            ui.add_space(8.0);
+            let value_color = if current.is_some() { color } else { TEXT_DIM };
+            ui.label(
+                RichText::new(current.unwrap_or_else(|| "N/A".to_string()))
+                    .size(22.0)
+                    .color(value_color)
+                    .strong(),
+            );
+            ui.add_space(8.0);
+            let plot_height = 96.0;
+            let (response, painter) = ui.allocate_painter(Vec2::new(ui.available_width(), plot_height), Sense::hover());
+            draw_chart(&painter, response.rect, history, color, include_zero, offset);
+        });
+    });
+    let id = ui.make_persistent_id(("metric_card", title));
+    let button_resp = ui.interact(outer.response.rect, id, Sense::click());
+    if button_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.painter().rect_stroke(outer.response.rect, CornerRadius::same(16), Stroke::new(1.0, color.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+    }
+    if button_resp.clicked() {
+        clicked = true;
+    }
+    clicked
+}
+
+fn info_metric_card(ui: &mut Ui, width: f32, title: &str, icon: &str, value: String, subtitle: &str, color: Color32) {
+    let frame = card();
+    ui.allocate_ui_with_layout(Vec2::new(width, 220.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+        frame.show(ui, |ui| {
+            ui.set_min_size(Vec2::new(width - 28.0, 192.0));
+            ui.set_max_size(Vec2::new(width - 28.0, 192.0));
+            ui.horizontal(|ui| {
+                icon_badge(ui, icon, color);
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(title).size(14.0).color(TEXT).strong());
+                    ui.label(RichText::new(subtitle).size(10.5).color(TEXT_FAINT));
+                });
+            });
+            ui.add_space(18.0);
+            ui.label(RichText::new(value).size(24.0).color(color).strong());
+            ui.add_space(10.0);
+            ui.label(RichText::new(subtitle).size(11.0).color(TEXT_DIM));
+        });
+    });
+}
+
+fn info_metric_card_clickable(
+    ui: &mut Ui,
+    width: f32,
+    title: &str,
+    icon: &str,
+    value: String,
+    subtitle: &str,
+    color: Color32,
+) -> bool {
+    let frame = card();
+    let mut clicked = false;
+    let outer = ui.allocate_ui_with_layout(
+        Vec2::new(width, 220.0),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
-            card().show(ui, |ui| {
-                ui.set_min_size(Vec2::new(ui.available_width(), (height - 28.0).max(0.0)));
-
+            frame.show(ui, |ui| {
+                ui.set_min_size(Vec2::new(width - 28.0, 192.0));
+                ui.set_max_size(Vec2::new(width - 28.0, 192.0));
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(title).size(14.0).color(TEXT).strong());
-                    ui.label(RichText::new(unit).size(11.5).color(TEXT_FAINT));
+                    icon_badge(ui, icon, color);
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(title).size(14.0).color(TEXT).strong());
+                        ui.label(RichText::new(subtitle).size(10.5).color(TEXT_FAINT));
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if let Some(current) = current {
-                            ui.label(RichText::new(current).size(16.0).color(color).strong());
-                        }
+                        ui.label(RichText::new("›").size(16.0).color(TEXT_FAINT));
                     });
                 });
-
-                ui.add_space(6.0);
-
-                let plot_height = (height - 28.0 - 30.0).max(30.0);
-                let (response, painter) = ui.allocate_painter(
-                    Vec2::new(ui.available_width(), plot_height),
-                    Sense::hover(),
-                );
-                draw_chart(
-                    &painter,
-                    response.rect,
-                    history,
-                    color,
-                    include_zero,
-                    offset,
-                );
+                ui.add_space(18.0);
+                ui.label(RichText::new(value).size(24.0).color(color).strong());
+                ui.add_space(10.0);
+                ui.label(RichText::new(subtitle).size(11.0).color(TEXT_DIM));
             });
         },
     );
+    let id = ui.make_persistent_id(("info_card_click", title));
+    let button_resp = ui.interact(outer.response.rect, id, Sense::click());
+    if button_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.painter().rect_stroke(
+            outer.response.rect,
+            CornerRadius::same(16),
+            Stroke::new(1.0, color.gamma_multiply(0.7)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if button_resp.clicked() {
+        clicked = true;
+    }
+    clicked
+}
+
+fn icon_badge(ui: &mut Ui, text: &str, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(8), color.gamma_multiply(0.18));
+    painter.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, color.gamma_multiply(0.55)), egui::StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(13.0), color);
 }
 
 fn draw_chart(
@@ -701,6 +1247,18 @@ fn draw_chart(
     color: Color32,
     include_zero: bool,
     offset: f64,
+) {
+    let values: Vec<f64> = history.values().iter().map(|v| v + offset).collect();
+    draw_chart_values(painter, rect, &values, history.enabled, color, include_zero);
+}
+
+fn draw_chart_values(
+    painter: &egui::Painter,
+    rect: Rect,
+    values: &[f64],
+    enabled: bool,
+    color: Color32,
+    include_zero: bool,
 ) {
     let label_width = 34.0;
     let plot = Rect::from_min_max(
@@ -731,7 +1289,7 @@ fn draw_chart(
         );
     }
 
-    if !history.enabled {
+    if !enabled {
         painter.text(
             plot.center(),
             Align2::CENTER_CENTER,
@@ -742,7 +1300,6 @@ fn draw_chart(
         return;
     }
 
-    let values = history.values();
     if values.is_empty() {
         painter.text(
             plot.center(),
@@ -757,7 +1314,6 @@ fn draw_chart(
     let mut min = f64::INFINITY;
     let mut max = f64::NEG_INFINITY;
     for &value in values {
-        let value = value + offset;
         if value.is_finite() {
             min = min.min(value);
             max = max.max(value);
@@ -803,7 +1359,6 @@ fn draw_chart(
     let denominator = (len.saturating_sub(1)).max(1) as f32;
     let mut points: Vec<Pos2> = Vec::with_capacity(len);
     for (index, &value) in values.iter().enumerate() {
-        let value = value + offset;
         if !value.is_finite() {
             continue;
         }

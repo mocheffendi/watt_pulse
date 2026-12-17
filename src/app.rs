@@ -2,7 +2,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use crate::model::{read_input_source, BatteryView, InputSource, Units};
+use crate::model::{
+    read_input_source, BatteryView, DetailView, EnergyUnit, InputSource, TimeRange, Units,
+};
 use crate::widgets;
 
 const HELP: &str = "\
@@ -89,6 +91,9 @@ pub struct WattPulseApp {
     paused: bool,
     input_source: Option<InputSource>,
     error: Option<String>,
+    selected_detail: Option<DetailView>,
+    selected_range: TimeRange,
+    energy_unit: EnergyUnit,
 }
 
 impl WattPulseApp {
@@ -127,20 +132,86 @@ impl WattPulseApp {
             paused: false,
             input_source: None,
             error,
+            selected_detail: None,
+            selected_range: TimeRange::OneMinute,
+            energy_unit: EnergyUnit::MWh,
         };
         app.refresh();
         app
     }
 
     fn refresh(&mut self) {
-        if let Some(manager) = self.manager.as_mut() {
-            for view in &mut self.batteries {
-                if let Err(e) = view.update(manager) {
-                    eprintln!("watt_pulse: refresh failed: {}", e);
+        // On Windows a battery handle/tag can become stale when the charger state
+        // changes. Re-enumerate the device instead of refreshing a dead handle.
+        let refreshed = self.refresh_batteries();
+        if !refreshed {
+            if let Some(manager) = self.manager.as_mut() {
+                for view in &mut self.batteries {
+                    if let Err(e) = view.update(manager) {
+                        eprintln!("watt_pulse: refresh failed: {}", e);
+                    }
                 }
             }
         }
         self.input_source = read_input_source();
+    }
+
+    fn refresh_batteries(&mut self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            use crate::model::BatteryView;
+
+            let manager = match self.manager.as_ref() {
+                Some(manager) => manager,
+                None => return false,
+            };
+            let found = match manager.batteries() {
+                Ok(found) => found,
+                Err(e) => {
+                    eprintln!("watt_pulse: battery re-enumeration failed: {}", e);
+                    return false;
+                }
+            };
+
+            let mut refreshed = Vec::new();
+            for item in found {
+                match item {
+                    Ok(battery) => refreshed.push(BatteryView::new(battery)),
+                    Err(e) => eprintln!("watt_pulse: failed to read battery: {}", e),
+                }
+            }
+
+            if refreshed.is_empty() {
+                return false;
+            }
+
+            for view in &mut refreshed {
+                if let Some(old) = self
+                    .batteries
+                    .iter()
+                    .find(|old| old.title() == view.title())
+                {
+                    view.voltage = old.voltage.clone();
+                    view.current = old.current.clone();
+                    view.power = old.power.clone();
+                    view.temperature = old.temperature.clone();
+                }
+                if let Err(e) = view.refresh_data() {
+                    eprintln!("watt_pulse: refresh failed: {}", e);
+                }
+            }
+
+            if self.selected >= refreshed.len() {
+                self.selected = 0;
+            }
+            self.batteries = refreshed;
+            true
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            false
+        }
     }
 
     fn switch_tab(&mut self, forward: bool) {
@@ -305,7 +376,15 @@ impl eframe::App for WattPulseApp {
                     }),
             )
             .show(ui, |ui| {
-                widgets::charts(ui, view, self.config.units);
+                widgets::charts(
+                    ui,
+                    view,
+                    self.config.units,
+                    self.config.delay,
+                    &mut self.selected_detail,
+                    &mut self.selected_range,
+                    &mut self.energy_unit,
+                );
             });
     }
 }
