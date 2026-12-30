@@ -1,4 +1,4 @@
-use std::time::Duration;
+﻿use std::time::Duration;
 
 use battery::units::electric_potential::volt;
 use battery::units::energy::{joule, watt_hour};
@@ -18,63 +18,175 @@ use crate::model::{
     Units,
 };
 
-pub const BG: Color32 = Color32::from_rgb(9, 13, 26);
-const BG_TOP: Color32 = Color32::from_rgb(13, 18, 36);
-const CARD: Color32 = Color32::from_rgb(18, 25, 46);
-const CARD_HOVER: Color32 = Color32::from_rgb(25, 35, 62);
-const TRACK: Color32 = Color32::from_rgb(30, 42, 68);
-const BORDER: Color32 = Color32::from_rgb(36, 50, 82);
-pub const TEXT: Color32 = Color32::from_rgb(230, 237, 247);
-pub const TEXT_DIM: Color32 = Color32::from_rgb(139, 154, 180);
-pub const TEXT_FAINT: Color32 = Color32::from_rgb(92, 107, 134);
-const ACCENT: Color32 = Color32::from_rgb(56, 189, 248);
-const GREEN: Color32 = Color32::from_rgb(52, 211, 153);
-const AMBER: Color32 = Color32::from_rgb(251, 191, 36);
-const RED: Color32 = Color32::from_rgb(248, 113, 113);
-const VIOLET: Color32 = Color32::from_rgb(167, 139, 250);
+use std::sync::RwLock;
 
-pub fn configure(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = BG;
-    visuals.window_fill = CARD;
-    visuals.faint_bg_color = CARD;
-    visuals.extreme_bg_color = BG;
-    visuals.override_text_color = Some(TEXT);
-    visuals.hyperlink_color = ACCENT;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeMode {
+    Dark,
+    Light,
+}
+
+impl ThemeMode {
+    pub fn toggle(self) -> Self {
+        match self {
+            ThemeMode::Dark => ThemeMode::Light,
+            ThemeMode::Light => ThemeMode::Dark,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub bg: Color32,
+    pub bg_top: Color32,
+    pub card_bg: Color32,
+    pub card_hover: Color32,
+    pub track: Color32,
+    pub border: Color32,
+    pub text: Color32,
+    pub text_dim: Color32,
+    pub text_faint: Color32,
+    pub accent: Color32,
+    pub green: Color32,
+    pub amber: Color32,
+    pub red: Color32,
+    pub violet: Color32,
+}
+
+fn dark_palette() -> Palette {
+    Palette {
+        bg: Color32::from_rgb(9, 13, 26),
+        bg_top: Color32::from_rgb(13, 18, 36),
+        card_bg: Color32::from_rgb(18, 25, 46),
+        card_hover: Color32::from_rgb(25, 35, 62),
+        track: Color32::from_rgb(30, 42, 68),
+        border: Color32::from_rgb(36, 50, 82),
+        text: Color32::from_rgb(230, 237, 247),
+        text_dim: Color32::from_rgb(139, 154, 180),
+        text_faint: Color32::from_rgb(92, 107, 134),
+        accent: Color32::from_rgb(56, 189, 248),
+        green: Color32::from_rgb(52, 211, 153),
+        amber: Color32::from_rgb(251, 191, 36),
+        red: Color32::from_rgb(248, 113, 113),
+        violet: Color32::from_rgb(167, 139, 250),
+    }
+}
+
+fn light_palette() -> Palette {
+    Palette {
+        bg: Color32::from_rgb(242, 246, 252),
+        bg_top: Color32::from_rgb(232, 238, 248),
+        card_bg: Color32::from_rgb(255, 255, 255),
+        card_hover: Color32::from_rgb(244, 248, 255),
+        track: Color32::from_rgb(220, 228, 240),
+        border: Color32::from_rgb(210, 220, 235),
+        text: Color32::from_rgb(30, 41, 59),
+        text_dim: Color32::from_rgb(71, 85, 105),
+        text_faint: Color32::from_rgb(100, 116, 139),
+        accent: Color32::from_rgb(14, 165, 233),
+        green: Color32::from_rgb(16, 185, 129),
+        amber: Color32::from_rgb(217, 119, 6),
+        red: Color32::from_rgb(239, 68, 68),
+        violet: Color32::from_rgb(124, 58, 237),
+    }
+}
+
+static THEME_MODE: RwLock<ThemeMode> = RwLock::new(ThemeMode::Dark);
+static PALETTE: RwLock<Palette> = RwLock::new(Palette {
+    bg: Color32::from_rgb(9, 13, 26),
+    bg_top: Color32::from_rgb(13, 18, 36),
+    card_bg: Color32::from_rgb(18, 25, 46),
+    card_hover: Color32::from_rgb(25, 35, 62),
+    track: Color32::from_rgb(30, 42, 68),
+    border: Color32::from_rgb(36, 50, 82),
+    text: Color32::from_rgb(230, 237, 247),
+    text_dim: Color32::from_rgb(139, 154, 180),
+    text_faint: Color32::from_rgb(92, 107, 134),
+    accent: Color32::from_rgb(56, 189, 248),
+    green: Color32::from_rgb(52, 211, 153),
+    amber: Color32::from_rgb(251, 191, 36),
+    red: Color32::from_rgb(248, 113, 113),
+    violet: Color32::from_rgb(167, 139, 250),
+});
+
+fn palette() -> Palette {
+    *PALETTE.read().unwrap()
+}
+
+pub fn set_theme_mode(mode: ThemeMode) {
+    *THEME_MODE.write().unwrap() = mode;
+    *PALETTE.write().unwrap() = match mode {
+        ThemeMode::Dark => dark_palette(),
+        ThemeMode::Light => light_palette(),
+    };
+}
+
+
+pub fn bg() -> Color32 { palette().bg }
+pub fn bg_top() -> Color32 { palette().bg_top }
+pub fn card_bg() -> Color32 { palette().card_bg }
+pub fn track() -> Color32 { palette().track }
+pub fn border() -> Color32 { palette().border }
+pub fn text_color() -> Color32 { palette().text }
+pub fn text_dim() -> Color32 { palette().text_dim }
+pub fn text_faint() -> Color32 { palette().text_faint }
+pub fn accent() -> Color32 { palette().accent }
+pub fn green() -> Color32 { palette().green }
+pub fn amber() -> Color32 { palette().amber }
+pub fn red() -> Color32 { palette().red }
+pub fn violet() -> Color32 { palette().violet }
+
+pub fn configure(ctx: &egui::Context, mode: ThemeMode) {
+    set_theme_mode(mode);
+    let p = palette();
+
+    let mut visuals = match mode {
+        ThemeMode::Dark => egui::Visuals::dark(),
+        ThemeMode::Light => egui::Visuals::light(),
+    };
+    visuals.panel_fill = p.bg;
+    visuals.window_fill = p.card_bg;
+    visuals.faint_bg_color = p.card_bg;
+    visuals.extreme_bg_color = p.bg;
+    visuals.override_text_color = Some(p.text);
+    visuals.hyperlink_color = p.accent;
     visuals.window_corner_radius = CornerRadius::same(16);
-    visuals.window_stroke = Stroke::new(1.0, BORDER);
+    visuals.window_stroke = Stroke::new(1.0, p.border);
     visuals.window_shadow = Shadow {
         offset: [0, 10],
         blur: 28,
         spread: 0,
-        color: Color32::from_black_alpha(120),
+        color: Color32::from_black_alpha(60),
     };
 
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_DIM);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_dim);
 
-    visuals.widgets.inactive.bg_fill = CARD;
-    visuals.widgets.inactive.weak_bg_fill = CARD;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_DIM);
+    visuals.widgets.inactive.bg_fill = p.card_bg;
+    visuals.widgets.inactive.weak_bg_fill = p.card_bg;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, p.border);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text_dim);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
 
-    visuals.widgets.hovered.bg_fill = CARD_HOVER;
-    visuals.widgets.hovered.weak_bg_fill = CARD_HOVER;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT.gamma_multiply(0.75));
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
+    visuals.widgets.hovered.bg_fill = p.card_hover;
+    visuals.widgets.hovered.weak_bg_fill = p.card_hover;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent.gamma_multiply(0.75));
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, p.text);
     visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
 
-    visuals.widgets.active.bg_fill = CARD_HOVER;
-    visuals.widgets.active.weak_bg_fill = CARD_HOVER;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, TEXT);
+    visuals.widgets.active.bg_fill = p.card_hover;
+    visuals.widgets.active.weak_bg_fill = p.card_hover;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0, p.text);
     visuals.widgets.active.corner_radius = CornerRadius::same(10);
 
-    visuals.selection.bg_fill = ACCENT.gamma_multiply(0.30);
-    visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+    visuals.selection.bg_fill = p.accent.gamma_multiply(0.30);
+    visuals.selection.stroke = Stroke::new(1.0, p.accent);
 
-    ctx.set_theme(egui::ThemePreference::Dark);
+    ctx.set_theme(match mode {
+        ThemeMode::Dark => egui::ThemePreference::Dark,
+        ThemeMode::Light => egui::ThemePreference::Light,
+    });
     ctx.set_visuals(visuals);
     ctx.all_styles_mut(|style| {
         style.spacing.item_spacing = Vec2::new(8.0, 5.0);
@@ -85,10 +197,10 @@ pub fn configure(ctx: &egui::Context) {
 
 fn card() -> Frame {
     Frame::new()
-        .fill(CARD)
+        .fill(card_bg())
         .corner_radius(CornerRadius::same(16))
         .inner_margin(Margin::same(14))
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0, border()))
         .shadow(Shadow {
             offset: [0, 6],
             blur: 18,
@@ -99,11 +211,11 @@ fn card() -> Frame {
 
 fn soc_color(soc: f32) -> Color32 {
     if soc > 0.3 {
-        GREEN
+        green()
     } else if soc > 0.15 {
-        AMBER
+        amber()
     } else {
-        RED
+        red()
     }
 }
 
@@ -114,11 +226,12 @@ pub fn top_bar(
     units: &mut Units,
     paused: &mut bool,
     delay: &mut Duration,
+    theme_mode: &mut ThemeMode,
 ) {
     egui::Panel::top("top_bar")
         .frame(
             Frame::new()
-                .fill(BG_TOP)
+                .fill(bg_top())
                 .inner_margin(Margin {
                     left: 20,
                     right: 20,
@@ -142,7 +255,7 @@ pub fn top_bar(
                     ui.spacing_mut().item_spacing.x = 6.0;
 
                     let pause_active = *paused;
-                    if pill_button(ui, if pause_active { "Resume" } else { "Pause" }, pause_active, AMBER)
+                    if pill_button(ui, if pause_active { "Resume" } else { "Pause" }, pause_active, amber())
                         .on_hover_text("Pause or resume battery updates (Space)")
                         .clicked()
                     {
@@ -150,11 +263,22 @@ pub fn top_bar(
                     }
 
                     let delay_text = format!("Refresh {}s", delay.as_secs());
-                    if pill_button(ui, &delay_text, false, ACCENT)
+                    if pill_button(ui, &delay_text, false, accent())
                         .on_hover_text("Click to cycle refresh interval")
                         .clicked()
                     {
                         *delay = next_delay(*delay);
+                    }
+
+                    let theme_label = match *theme_mode {
+                        ThemeMode::Dark => "Light mode",
+                        ThemeMode::Light => "Dark mode",
+                    };
+                    if pill_button(ui, theme_label, false, violet())
+                        .on_hover_text("Switch between dark and light theme")
+                        .clicked()
+                    {
+                        *theme_mode = theme_mode.toggle();
                     }
 
                     units_toggle(ui, units);
@@ -166,7 +290,7 @@ pub fn top_bar(
 fn brand(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(9), ACCENT);
+    painter.rect_filled(rect, CornerRadius::same(9), accent());
     // Simple bolt glyph drawn with a closed polygon.
     let c = rect.center();
     let bolt = vec![
@@ -180,28 +304,28 @@ fn brand(ui: &mut Ui) {
     painter.add(Shape::Path(PathShape {
         points: bolt,
         closed: true,
-        fill: BG,
+        fill: bg(),
         stroke: PathStroke::NONE,
     }));
 
     ui.add_space(6.0);
     ui.spacing_mut().item_spacing.x = 3.0;
-    ui.label(RichText::new("Watt").size(19.0).color(TEXT).strong());
-    ui.label(RichText::new("Pulse").size(19.0).color(ACCENT).strong());
+    ui.label(RichText::new("Watt").size(19.0).color(text_color()).strong());
+    ui.label(RichText::new("Pulse").size(19.0).color(accent()).strong());
 }
 
 fn tab_button(ui: &mut Ui, view: &BatteryView, selected: bool) -> bool {
     let pct = view.battery.state_of_charge().get::<percent>();
-    let text = format!("{}  Â·  {:.0}%", view.title(), pct);
+    let text = format!("{}  Ã‚Â·  {:.0}%", view.title(), pct);
 
     let (fill, stroke, color) = if selected {
         (
-            ACCENT.gamma_multiply(0.18),
-            Stroke::new(1.0, ACCENT.gamma_multiply(0.85)),
-            TEXT,
+            accent().gamma_multiply(0.18),
+            Stroke::new(1.0, accent().gamma_multiply(0.85)),
+            text_color(),
         )
     } else {
-        (CARD, Stroke::new(1.0, BORDER), TEXT_DIM)
+        (card_bg(), Stroke::new(1.0, border()), text_dim())
     };
 
     ui.add(
@@ -222,7 +346,7 @@ fn pill_button(ui: &mut Ui, text: &str, active: bool, accent: Color32) -> Respon
             accent,
         )
     } else {
-        (CARD, Stroke::new(1.0, BORDER), TEXT_DIM)
+        (card_bg(), Stroke::new(1.0, border()), text_dim())
     };
 
     ui.add(
@@ -241,10 +365,10 @@ fn units_toggle(ui: &mut Ui, units: &mut Units) {
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             Frame::new()
-                .fill(BG)
+                .fill(bg())
                 .corner_radius(CornerRadius::same(10))
                 .inner_margin(Margin::same(3))
-                .stroke(Stroke::new(1.0, BORDER))
+                .stroke(Stroke::new(1.0, border()))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
@@ -253,9 +377,9 @@ fn units_toggle(ui: &mut Ui, units: &mut Units) {
                             let button = egui::Button::new(
                                 RichText::new(option.label())
                                     .size(12.0)
-                                    .color(if selected { BG } else { TEXT_DIM }),
+                                    .color(if selected { bg() } else { text_dim() }),
                             )
-                            .fill(if selected { ACCENT } else { Color32::TRANSPARENT })
+                            .fill(if selected { accent() } else { Color32::TRANSPARENT })
                             .stroke(Stroke::NONE)
                             .corner_radius(CornerRadius::same(7))
                             .min_size(Vec2::new(52.0, 24.0));
@@ -289,11 +413,12 @@ pub fn sidebar(ui: &mut Ui, view: &BatteryView, units: Units, input_source: Opti
     let state = view.state_label();
 
     card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
         section_header(ui, "STATE OF CHARGE");
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            gauge(ui, soc, 136.0, color, &format!("{:.1}%", soc_pct));
-            ui.add_space(14.0);
+            gauge(ui, soc, 120.0, color, &format!("{:.1}%", soc_pct));
+            ui.add_space(10.0);
             ui.vertical(|ui| {
                 ui.add_space(10.0);
                 pill(ui, &state, color);
@@ -314,6 +439,7 @@ pub fn sidebar(ui: &mut Ui, view: &BatteryView, units: Units, input_source: Opti
     ui.add_space(8.0);
 
     card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
         section_header(ui, "INPUT SOURCE");
         ui.add_space(6.0);
         match input_source {
@@ -343,6 +469,7 @@ pub fn sidebar(ui: &mut Ui, view: &BatteryView, units: Units, input_source: Opti
     ui.add_space(8.0);
 
     card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
         section_header(ui, "DEVICE");
         ui.add_space(6.0);
         info_row(ui, "Vendor", battery.vendor().unwrap_or("N/A"));
@@ -359,6 +486,7 @@ pub fn sidebar(ui: &mut Ui, view: &BatteryView, units: Units, input_source: Opti
     ui.add_space(8.0);
 
     card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
         section_header(ui, "ENERGY");
         ui.add_space(6.0);
 
@@ -434,11 +562,12 @@ pub fn sidebar(ui: &mut Ui, view: &BatteryView, units: Units, input_source: Opti
     ui.add_space(8.0);
 
     card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
         section_header(ui, "ENVIRONMENT");
         ui.add_space(6.0);
         let temperature = if view.temperature.enabled {
             match (view.temperature.latest(), units) {
-                (Some(celsius), Units::Human) => format!("{:.2} Â°C", celsius),
+                (Some(celsius), Units::Human) => format!("{:.2} Ã‚Â°C", celsius),
                 (Some(celsius), Units::Si) => format!("{:.2} K", celsius + 273.15),
                 _ => "N/A".to_string(),
             }
@@ -451,23 +580,23 @@ pub fn sidebar(ui: &mut Ui, view: &BatteryView, units: Units, input_source: Opti
     ui.add_space(12.0);
     ui.vertical_centered(|ui| {
         ui.label(
-            RichText::new("â† â†’ switch battery   Â·   Space pause   Â·   Q quit")
+            RichText::new("Ã¢â€ Â Ã¢â€ â€™ switch battery   Ã‚Â·   Space pause   Ã‚Â·   Q quit")
                 .size(10.5)
-                .color(TEXT_FAINT),
+                .color(text_faint()),
         );
     });
     ui.add_space(4.0);
 }
 
 fn section_header(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(10.5).color(TEXT_FAINT).strong());
+    ui.label(RichText::new(text).size(10.5).color(text_faint()).strong());
 }
 
 fn info_row(ui: &mut Ui, label: &str, value: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(13.0).color(TEXT_DIM));
+        ui.label(RichText::new(label).size(13.0).color(text_dim()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new(value).size(13.0).color(TEXT).strong());
+            ui.label(RichText::new(value).size(13.0).color(text_color()).strong());
         });
     });
 }
@@ -480,8 +609,8 @@ fn format_opt(value: Option<f32>, unit: &str) -> String {
 }
 
 fn stat_block(ui: &mut Ui, label: &str, value: &str) {
-    ui.label(RichText::new(label).size(11.0).color(TEXT_FAINT));
-    ui.label(RichText::new(value).size(14.0).color(TEXT).strong());
+    ui.label(RichText::new(label).size(11.0).color(text_faint()));
+    ui.label(RichText::new(value).size(14.0).color(text_color()).strong());
 }
 
 fn pill(ui: &mut Ui, text: &str, color: Color32) {
@@ -502,7 +631,7 @@ fn gauge(ui: &mut Ui, fraction: f32, size: f32, color: Color32, center_text: &st
     let radius = size * 0.40;
     let stroke_width = (size * 0.085).max(7.0);
 
-    painter.circle_stroke(center, radius, Stroke::new(stroke_width, TRACK));
+    painter.circle_stroke(center, radius, Stroke::new(stroke_width, track()));
 
     let fraction = fraction.clamp(0.0, 1.0);
     let start_angle = -std::f32::consts::FRAC_PI_2;
@@ -533,7 +662,7 @@ fn gauge(ui: &mut Ui, fraction: f32, size: f32, color: Color32, center_text: &st
     painter.circle_stroke(
         center,
         radius - stroke_width * 0.5 - 5.0,
-        Stroke::new(1.0, BORDER.gamma_multiply(0.55)),
+        Stroke::new(1.0, border().gamma_multiply(0.55)),
     );
 
     painter.text(
@@ -541,14 +670,14 @@ fn gauge(ui: &mut Ui, fraction: f32, size: f32, color: Color32, center_text: &st
         Align2::CENTER_CENTER,
         center_text,
         FontId::proportional(size * 0.21),
-        TEXT,
+        text_color(),
     );
     painter.text(
         center + Vec2::new(0.0, size * 0.16),
         Align2::CENTER_CENTER,
         "remaining",
         FontId::proportional(size * 0.08),
-        TEXT_DIM,
+        text_dim(),
     );
 
     response
@@ -565,9 +694,39 @@ pub fn charts(
 ) {
     let battery = &view.battery;
     let gap = 10.0;
-    let available = ui.available_size();
-    let columns = if available.x >= 980.0 { 4 } else { 3 };
-    let card_width = ((available.x - gap * (columns as f32 - 1.0)) / columns as f32).max(180.0);
+    // Reserve scrollbar gutter so the vertical scrollbar doesn't reduce width and wrap the last card.
+    let scroll_gutter = ui.spacing().scroll.bar_width
+        + ui.spacing().scroll.bar_outer_margin
+        + ui.spacing().scroll.bar_inner_margin
+        + 2.0;
+    let available_width = (ui.available_width() - scroll_gutter).max(0.0);
+    let item_count: usize = 9;
+    let mut columns: usize = 1;
+    let mut best_score = f32::MAX;
+    for cols in 2usize..=6 {
+        let w = (available_width - gap * (cols.saturating_sub(1) as f32)) / cols as f32;
+        if w < 170.0 || w > 480.0 {
+            continue;
+        }
+        let remainder = item_count % cols;
+        let remainder_penalty = if remainder == 0 {
+            0.0
+        } else {
+            (cols - remainder) as f32 * 0.10
+        };
+        let width_penalty = ((w - 300.0).abs()) / 300.0;
+        let too_wide_penalty = if w > 380.0 { (w - 380.0) / 200.0 } else { 0.0 };
+        let score = width_penalty + remainder_penalty + too_wide_penalty;
+        if score < best_score {
+            best_score = score;
+            columns = cols;
+        }
+    }
+    if best_score == f32::MAX {
+        columns = ((available_width + gap) / (180.0 + gap)).floor().max(1.0) as usize;
+    }
+    let card_width =
+        ((available_width - gap * (columns.saturating_sub(1) as f32)) / columns as f32).max(160.0);
 
     let voltage = view.voltage.latest();
     let current = view.current.latest();
@@ -601,7 +760,7 @@ pub fn charts(
 
     let temp_value = if view.temperature.enabled {
         temperature.map(|c| match units {
-            Units::Human => format!("{:.1} °C", c),
+            Units::Human => format!("{:.1} Â°C", c),
             Units::Si => format!("{:.1} K", c + 273.15),
         })
     } else {
@@ -642,7 +801,7 @@ pub fn charts(
                     "V",
                     voltage.map(|v| format!("{:.2} V", v)),
                     &view.voltage,
-                    ACCENT,
+                    accent(),
                     false,
                     0.0,
                     "Electric potential",
@@ -656,7 +815,7 @@ pub fn charts(
                     "A",
                     current.map(|v| format!("{:.2} A", v)),
                     &view.current,
-                    VIOLET,
+                    violet(),
                     true,
                     0.0,
                     "Charge / discharge flow",
@@ -670,7 +829,7 @@ pub fn charts(
                     "W",
                     power.map(|v| format!("{:.2} W", v)),
                     &view.power,
-                    GREEN,
+                    green(),
                     true,
                     0.0,
                     "Power draw / input",
@@ -684,7 +843,7 @@ pub fn charts(
                     "T",
                     temp_value,
                     &view.temperature,
-                    AMBER,
+                    amber(),
                     false,
                     match units {
                         Units::Human => 0.0,
@@ -702,7 +861,7 @@ pub fn charts(
                     "H",
                     format!("{:.1}%", health),
                     "State of health",
-                    GREEN,
+                    green(),
                 ) {
                     *selected_detail = Some(DetailView::BatteryHealth);
                 }
@@ -713,7 +872,7 @@ pub fn charts(
                     "P",
                     if plugged { "Yes".to_string() } else { "No".to_string() },
                     "AC / charger connected",
-                    if plugged { ACCENT } else { TEXT_DIM },
+                    if plugged { accent() } else { text_dim() },
                 );
                 info_metric_card(
                     ui,
@@ -722,7 +881,7 @@ pub fn charts(
                     "M",
                     format!("{:.1} Wh", max_capacity_wh),
                     &format!("Design {:.1} Wh", design_capacity_wh),
-                    VIOLET,
+                    violet(),
                 );
                 info_metric_card(
                     ui,
@@ -732,10 +891,10 @@ pub fn charts(
                     charge_status.to_string(),
                     "Discharging - Charging",
                     match battery.state() {
-                        State::Charging => GREEN,
-                        State::Discharging => AMBER,
-                        State::Full => ACCENT,
-                        _ => TEXT_DIM,
+                        State::Charging => green(),
+                        State::Discharging => amber(),
+                        State::Full => accent(),
+                        _ => text_dim(),
                     },
                 );
                 info_metric_card(
@@ -749,7 +908,7 @@ pub fn charts(
                         State::Discharging => "Time to empty",
                         _ => "No active charge timer",
                     },
-                    ACCENT,
+                    accent(),
                 );
             });
         });
@@ -765,10 +924,10 @@ fn metric_detail_view(
     selected_range: &mut TimeRange,
 ) {
     let (title, icon, color, include_zero, unit, history) = match metric {
-        MetricKind::Voltage => ("Voltage", "V", ACCENT, false, "V", &view.voltage),
-        MetricKind::Current => ("Current", "A", VIOLET, true, "A", &view.current),
-        MetricKind::Wattage => ("Wattage", "W", GREEN, true, "W", &view.power),
-        MetricKind::Temperature => ("Temperature", "T", AMBER, false, if units == Units::Human { "°C" } else { "K" }, &view.temperature),
+        MetricKind::Voltage => ("Voltage", "V", accent(), false, "V", &view.voltage),
+        MetricKind::Current => ("Current", "A", violet(), true, "A", &view.current),
+        MetricKind::Wattage => ("Wattage", "W", green(), true, "W", &view.power),
+        MetricKind::Temperature => ("Temperature", "T", amber(), false, if units == Units::Human { "Â°C" } else { "K" }, &view.temperature),
     };
 
     let offset = if metric == MetricKind::Temperature && units == Units::Si { 273.15 } else { 0.0 };
@@ -782,9 +941,9 @@ fn metric_detail_view(
     ui.horizontal(|ui| {
         if ui
             .add(
-                egui::Button::new(RichText::new("<- Back").size(13.0).color(TEXT))
-                    .fill(CARD)
-                    .stroke(Stroke::new(1.0, BORDER))
+                egui::Button::new(RichText::new("<- Back").size(13.0).color(text_color()))
+                    .fill(card_bg())
+                    .stroke(Stroke::new(1.0, border()))
                     .corner_radius(CornerRadius::same(9)),
             )
             .clicked()
@@ -794,9 +953,9 @@ fn metric_detail_view(
         ui.add_space(8.0);
         icon_badge(ui, icon, color);
         ui.add_space(6.0);
-        ui.label(RichText::new(title).size(22.0).color(TEXT).strong());
+        ui.label(RichText::new(title).size(22.0).color(text_color()).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new(format!("last {}", selected_range.label())).size(12.0).color(TEXT_DIM));
+            ui.label(RichText::new(format!("last {}", selected_range.label())).size(12.0).color(text_dim()));
         });
     });
 
@@ -805,9 +964,9 @@ fn metric_detail_view(
         ui.spacing_mut().item_spacing.x = 6.0;
         for range in TimeRange::ALL {
             let active = *selected_range == range;
-            let btn = egui::Button::new(RichText::new(range.label()).size(12.5).color(if active { BG } else { TEXT_DIM }))
-                .fill(if active { ACCENT } else { CARD })
-                .stroke(Stroke::new(1.0, if active { ACCENT } else { BORDER }))
+            let btn = egui::Button::new(RichText::new(range.label()).size(12.5).color(if active { bg() } else { text_dim() }))
+                .fill(if active { accent() } else { card_bg() })
+                .stroke(Stroke::new(1.0, if active { accent() } else { border() }))
                 .corner_radius(CornerRadius::same(9))
                 .min_size(Vec2::new(54.0, 30.0));
             if ui.add(btn).clicked() {
@@ -819,8 +978,8 @@ fn metric_detail_view(
     ui.add_space(12.0);
     card().show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(title).size(15.0).color(TEXT).strong());
-            ui.label(RichText::new(unit).size(12.0).color(TEXT_FAINT));
+            ui.label(RichText::new(title).size(15.0).color(text_color()).strong());
+            ui.label(RichText::new(unit).size(12.0).color(text_faint()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let text = current.map(|v| format!("{:.2} {}", v, unit)).unwrap_or_else(|| "N/A".to_string());
                 ui.label(RichText::new(text).size(20.0).color(color).strong());
@@ -837,8 +996,8 @@ fn metric_detail_view(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         stat_summary_card(ui, stat_width, "Average", avg, unit, color, history.enabled);
-        stat_summary_card(ui, stat_width, "Minimum", min, unit, AMBER, history.enabled);
-        stat_summary_card(ui, stat_width, "Maximum", max, unit, GREEN, history.enabled);
+        stat_summary_card(ui, stat_width, "Minimum", min, unit, amber(), history.enabled);
+        stat_summary_card(ui, stat_width, "Maximum", max, unit, green(), history.enabled);
     });
 }
 
@@ -860,9 +1019,9 @@ fn battery_health_detail_view(
     ui.horizontal(|ui| {
         if ui
             .add(
-                egui::Button::new(RichText::new("<- Back").size(13.0).color(TEXT))
-                    .fill(CARD)
-                    .stroke(Stroke::new(1.0, BORDER))
+                egui::Button::new(RichText::new("<- Back").size(13.0).color(text_color()))
+                    .fill(card_bg())
+                    .stroke(Stroke::new(1.0, border()))
                     .corner_radius(CornerRadius::same(9)),
             )
             .clicked()
@@ -872,7 +1031,7 @@ fn battery_health_detail_view(
         ui.add_space(8.0);
         icon_badge(ui, "H", color);
         ui.add_space(6.0);
-        ui.label(RichText::new("Battery Health").size(22.0).color(TEXT).strong());
+        ui.label(RichText::new("Battery Health").size(22.0).color(text_color()).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             energy_unit_toggle(ui, energy_unit);
         });
@@ -883,7 +1042,7 @@ fn battery_health_detail_view(
     card().show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new("Maximum Capacity").size(13.0).color(TEXT_DIM));
+                ui.label(RichText::new("Maximum Capacity").size(13.0).color(text_dim()));
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(format!("{:.1}%", health_pct))
@@ -898,7 +1057,7 @@ fn battery_health_detail_view(
                 ui.label(
                     RichText::new("Relative to original design capacity")
                         .size(12.0)
-                        .color(TEXT_FAINT),
+                        .color(text_faint()),
                 );
                 let health_note = if health_pct >= 90.0 {
                     "Battery health is good."
@@ -907,7 +1066,7 @@ fn battery_health_detail_view(
                 } else {
                     "Battery health is low."
                 };
-                ui.label(RichText::new(health_note).size(12.0).color(TEXT_DIM));
+                ui.label(RichText::new(health_note).size(12.0).color(text_dim()));
             });
         });
 
@@ -917,8 +1076,8 @@ fn battery_health_detail_view(
         let bar_height = 28.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), bar_height), Sense::hover());
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(8), TRACK);
-        painter.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+        painter.rect_filled(rect, CornerRadius::same(8), track());
+        painter.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, border()), egui::StrokeKind::Inside);
 
         let design = design_wh.max(0.001);
         let full_frac = (full_wh / design).clamp(0.0, 1.0);
@@ -939,7 +1098,7 @@ fn battery_health_detail_view(
 
         // Design max marker line at 100%
         let marker_x = rect.right() - 1.0;
-        painter.vline(marker_x, rect.y_range(), Stroke::new(2.0, TEXT_DIM.gamma_multiply(0.7)));
+        painter.vline(marker_x, rect.y_range(), Stroke::new(2.0, text_dim().gamma_multiply(0.7)));
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -947,7 +1106,7 @@ fn battery_health_detail_view(
             ui.add_space(12.0);
             legend_dot(ui, color.gamma_multiply(0.35), "Holds when full");
             ui.add_space(12.0);
-            legend_dot(ui, TEXT_DIM.gamma_multiply(0.7), "Design max");
+            legend_dot(ui, text_dim().gamma_multiply(0.7), "Design max");
         });
     });
 
@@ -973,7 +1132,7 @@ fn battery_health_detail_view(
             full_wh,
             voltage_v,
             *energy_unit,
-            ACCENT,
+            accent(),
             "Last full charge capacity",
         );
         energy_stat_card(
@@ -983,7 +1142,7 @@ fn battery_health_detail_view(
             design_wh,
             voltage_v,
             *energy_unit,
-            VIOLET,
+            violet(),
             "Original design capacity",
         );
     });
@@ -1014,10 +1173,10 @@ fn battery_health_detail_view(
 
 fn energy_unit_toggle(ui: &mut Ui, energy_unit: &mut EnergyUnit) {
     Frame::new()
-        .fill(BG)
+        .fill(bg())
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(3))
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0, border()))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -1026,9 +1185,9 @@ fn energy_unit_toggle(ui: &mut Ui, energy_unit: &mut EnergyUnit) {
                     let button = egui::Button::new(
                         RichText::new(option.label())
                             .size(12.0)
-                            .color(if selected { BG } else { TEXT_DIM }),
+                            .color(if selected { bg() } else { text_dim() }),
                     )
-                    .fill(if selected { ACCENT } else { Color32::TRANSPARENT })
+                    .fill(if selected { accent() } else { Color32::TRANSPARENT })
                     .stroke(Stroke::NONE)
                     .corner_radius(CornerRadius::same(7))
                     .min_size(Vec2::new(52.0, 24.0));
@@ -1057,7 +1216,7 @@ fn energy_stat_card(
         |ui| {
             frame.show(ui, |ui| {
                 ui.set_min_size(Vec2::new(width - 28.0, 100.0));
-                ui.label(RichText::new(label).size(13.0).color(TEXT_DIM));
+                ui.label(RichText::new(label).size(13.0).color(text_dim()));
                 ui.add_space(8.0);
                 ui.label(
                     RichText::new(format_energy(wh, voltage_v, unit))
@@ -1066,7 +1225,7 @@ fn energy_stat_card(
                         .strong(),
                 );
                 ui.add_space(6.0);
-                ui.label(RichText::new(subtitle).size(10.5).color(TEXT_FAINT));
+                ui.label(RichText::new(subtitle).size(10.5).color(text_faint()));
             });
         },
     );
@@ -1088,7 +1247,7 @@ fn format_energy(wh: f32, voltage_v: f32, unit: EnergyUnit) -> String {
 fn legend_dot(ui: &mut Ui, color: Color32, label: &str) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
     ui.painter().circle_filled(rect.center(), 5.0, color);
-    ui.label(RichText::new(label).size(11.5).color(TEXT_DIM));
+    ui.label(RichText::new(label).size(11.5).color(text_dim()));
 }
 
 fn stat_summary_card(ui: &mut Ui, width: f32, label: &str, value: f64, unit: &str, color: Color32, enabled: bool) {
@@ -1096,7 +1255,7 @@ fn stat_summary_card(ui: &mut Ui, width: f32, label: &str, value: f64, unit: &st
     ui.allocate_ui_with_layout(Vec2::new(width, 110.0), egui::Layout::top_down(egui::Align::Min), |ui| {
         frame.show(ui, |ui| {
             ui.set_min_size(Vec2::new(width - 28.0, 82.0));
-            ui.label(RichText::new(label).size(13.0).color(TEXT_DIM));
+            ui.label(RichText::new(label).size(13.0).color(text_dim()));
             ui.add_space(10.0);
             let text = if enabled && value.is_finite() { format!("{:.2} {}", value, unit) } else { "N/A".to_string() };
             ui.label(RichText::new(text).size(24.0).color(color).strong());
@@ -1127,12 +1286,12 @@ fn metric_chart_card(
                 icon_badge(ui, icon, color);
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(title).size(14.0).color(TEXT).strong());
-                    ui.label(RichText::new(subtitle).size(10.5).color(TEXT_FAINT));
+                    ui.label(RichText::new(title).size(14.0).color(text_color()).strong());
+                    ui.label(RichText::new(subtitle).size(10.5).color(text_faint()));
                 });
             });
             ui.add_space(8.0);
-            let value_color = if current.is_some() { color } else { TEXT_DIM };
+            let value_color = if current.is_some() { color } else { text_dim() };
             ui.label(
                 RichText::new(current.unwrap_or_else(|| "N/A".to_string()))
                     .size(22.0)
@@ -1167,14 +1326,14 @@ fn info_metric_card(ui: &mut Ui, width: f32, title: &str, icon: &str, value: Str
                 icon_badge(ui, icon, color);
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(title).size(14.0).color(TEXT).strong());
-                    ui.label(RichText::new(subtitle).size(10.5).color(TEXT_FAINT));
+                    ui.label(RichText::new(title).size(14.0).color(text_color()).strong());
+                    ui.label(RichText::new(subtitle).size(10.5).color(text_faint()));
                 });
             });
             ui.add_space(18.0);
             ui.label(RichText::new(value).size(24.0).color(color).strong());
             ui.add_space(10.0);
-            ui.label(RichText::new(subtitle).size(11.0).color(TEXT_DIM));
+            ui.label(RichText::new(subtitle).size(11.0).color(text_dim()));
         });
     });
 }
@@ -1201,17 +1360,17 @@ fn info_metric_card_clickable(
                     icon_badge(ui, icon, color);
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(title).size(14.0).color(TEXT).strong());
-                        ui.label(RichText::new(subtitle).size(10.5).color(TEXT_FAINT));
+                        ui.label(RichText::new(title).size(14.0).color(text_color()).strong());
+                        ui.label(RichText::new(subtitle).size(10.5).color(text_faint()));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new("›").size(16.0).color(TEXT_FAINT));
+                        ui.label(RichText::new("â€º").size(16.0).color(text_faint()));
                     });
                 });
                 ui.add_space(18.0);
                 ui.label(RichText::new(value).size(24.0).color(color).strong());
                 ui.add_space(10.0);
-                ui.label(RichText::new(subtitle).size(11.0).color(TEXT_DIM));
+                ui.label(RichText::new(subtitle).size(11.0).color(text_dim()));
             });
         },
     );
@@ -1276,7 +1435,7 @@ fn draw_chart_values(
         painter.hline(
             plot.x_range(),
             y,
-            Stroke::new(1.0, BORDER.gamma_multiply(0.45)),
+            Stroke::new(1.0, border().gamma_multiply(0.45)),
         );
     }
     for index in 1..6 {
@@ -1285,7 +1444,7 @@ fn draw_chart_values(
         painter.vline(
             x,
             plot.y_range(),
-            Stroke::new(1.0, BORDER.gamma_multiply(0.28)),
+            Stroke::new(1.0, border().gamma_multiply(0.28)),
         );
     }
 
@@ -1295,7 +1454,7 @@ fn draw_chart_values(
             Align2::CENTER_CENTER,
             "Not available",
             FontId::proportional(12.0),
-            TEXT_FAINT,
+            text_faint(),
         );
         return;
     }
@@ -1306,7 +1465,7 @@ fn draw_chart_values(
             Align2::CENTER_CENTER,
             "Waiting for data...",
             FontId::proportional(12.0),
-            TEXT_FAINT,
+            text_faint(),
         );
         return;
     }
@@ -1345,14 +1504,14 @@ fn draw_chart_values(
         Align2::RIGHT_TOP,
         format!("{:.1}", upper),
         FontId::monospace(10.0),
-        TEXT_FAINT,
+        text_faint(),
     );
     painter.text(
         egui::pos2(plot.left() - 8.0, plot.bottom()),
         Align2::RIGHT_BOTTOM,
         format!("{:.1}", lower),
         FontId::monospace(10.0),
-        TEXT_FAINT,
+        text_faint(),
     );
 
     let len = values.len();
@@ -1377,16 +1536,27 @@ fn draw_chart_values(
     }
 
     if points.len() >= 2 {
-        let mut polygon = Vec::with_capacity(points.len() + 2);
-        polygon.push(egui::pos2(points[0].x, plot.bottom()));
-        polygon.extend_from_slice(&points);
-        polygon.push(egui::pos2(points[points.len() - 1].x, plot.bottom()));
-        painter.add(Shape::Path(PathShape {
-            points: polygon,
-            closed: true,
-            fill: color.gamma_multiply(0.13),
-            stroke: PathStroke::NONE,
-        }));
+        // Fill as vertical trapezoids to avoid concave-polygon triangulation artifacts.
+        let mut mesh = egui::epaint::Mesh::default();
+        let fill_color = color.gamma_multiply(0.13);
+        let baseline_y = plot.bottom();
+        for i in 0..points.len().saturating_sub(1) {
+            let p1 = points[i];
+            let p2 = points[i + 1];
+            if !p1.x.is_finite() || !p1.y.is_finite() || !p2.x.is_finite() || !p2.y.is_finite() {
+                continue;
+            }
+            let b1 = egui::pos2(p1.x, baseline_y);
+            let b2 = egui::pos2(p2.x, baseline_y);
+            let idx = mesh.vertices.len() as u32;
+            mesh.colored_vertex(p1, fill_color);
+            mesh.colored_vertex(p2, fill_color);
+            mesh.colored_vertex(b2, fill_color);
+            mesh.colored_vertex(b1, fill_color);
+            mesh.add_triangle(idx, idx + 1, idx + 2);
+            mesh.add_triangle(idx, idx + 2, idx + 3);
+        }
+        painter.add(Shape::mesh(mesh));
 
         painter.add(Shape::line(
             points.clone(),
@@ -1400,3 +1570,4 @@ fn draw_chart_values(
     painter.circle_filled(latest, 3.6, color);
     painter.circle_filled(latest, 1.5, Color32::WHITE);
 }
+

@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+﻿use std::collections::VecDeque;
 use std::time::Duration;
 
 use battery::units::electric_potential::volt;
@@ -533,3 +533,5 @@ pub fn format_duration(duration: Option<Duration>) -> String {
         None => "N/A".to_string(),
     }
 }
+
+

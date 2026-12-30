@@ -1,28 +1,30 @@
+﻿mod model;
 mod app;
-mod model;
-mod widgets;
 
-fn main() -> eframe::Result<()> {
-    let config = match app::Config::from_env() {
-        Ok(Some(config)) => config,
-        Ok(None) => return Ok(()),
-        Err(message) => {
-            eprintln!("watt_pulse: {}", message);
-            std::process::exit(2);
-        }
-    };
+use dioxus::desktop::tao::window::Icon;
+use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Watt Pulse")
-            .with_inner_size([1180.0, 780.0])
-            .with_min_inner_size([920.0, 600.0]),
-        ..Default::default()
-    };
+fn load_icon() -> Option<Icon> {
+    // 64x64 RGBA raw icon generated from logo_watt_pulse2.png
+    const RGBA: &[u8] = include_bytes!("../logo_watt_pulse2_64.rgba");
+    Icon::from_rgba(RGBA.to_vec(), 64, 64).ok()
+}
 
-    eframe::run_native(
-        "Watt Pulse",
-        options,
-        Box::new(move |cc| Ok(Box::new(app::WattPulseApp::new(cc, config)))),
-    )
+fn main() {
+    let mut window = WindowBuilder::new()
+        .with_title("Watt Pulse")
+        .with_inner_size(LogicalSize::new(1360.0, 820.0));
+
+    if let Some(icon) = load_icon() {
+        window = window.with_window_icon(Some(icon));
+    }
+
+    let config = Config::new()
+        .with_window(window)
+        .with_menu(None)
+        .with_disable_context_menu(true);
+
+    dioxus::LaunchBuilder::desktop()
+        .with_cfg(config)
+        .launch(app::App);
 }
